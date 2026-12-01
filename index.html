@@ -1077,17 +1077,35 @@ function legNumbers(legs, p, S) {
   return o;
 }
 function legStatsPanel(m) {
-  const P = m.players, S = m.settings, prev = m.legs.length > 1;
-  const sel = ui.ls === "match" || ui.ls === "leg" || ui.ls === "prev" && prev ? ui.ls : prev ? "prev" : "leg";
-  const legs = sel === "prev" ? [m.legs[m.legs.length - 2]] : sel === "leg" ? [curLeg(m)] : m.legs;
-  const N = P.map((p) => legNumbers(legs, p, S));
+  const P = m.players, S = m.settings, n = m.legs.length, isLive = m.status === "live";
+  const def = isLive ? "L" + Math.max(0, n - 2) : "cmp";
+  let sel = ui.ls && ui.ls.id === m.id ? ui.ls.v : def;
+  if (/^L\d+$/.test(sel) && +sel.slice(1) >= n) sel = def;
   const top = (o) => {
     const t = Object.keys(o.nums).sort((a, b) => o.nums[b] - o.nums[a] || b - a).slice(0, 3);
     return t.length ? t.map((k) => "".concat(k === "25" ? "Bull" : k, ' <span class="note">\xD7').concat(o.nums[k], "</span>")).join("<br>") : "\u2013";
   };
-  const row = (l, f, cls = "") => "<tr".concat(cls ? ' class="'.concat(cls, '"') : "", "><td>").concat(l, "</td>").concat(N.map((o) => '<td class="num">'.concat(f(o), "</td>")).join(""), "</tr>");
-  const anyDarts = N.some((o) => o.dd);
-  return '<div class="panel stack legstats"><div class="row" style="justify-content:space-between"><h3>Leg stats</h3>\n    <div class="opts">'.concat([["prev", "Previous leg"], ["leg", "This leg"], ["match", "Match"]].map(([v, l]) => '<button class="opt'.concat(sel === v ? " on" : "", '" data-act="lstab" data-v="').concat(v, '" ').concat(v === "prev" && !prev ? "disabled" : "", ">").concat(l, "</button>")).join(""), '</div></div>\n    <div class="tscroll"><table><thead><tr><th></th>').concat(P.map((p) => '<th class="num">'.concat(esc(nameOf(p, m)), "</th>")).join(""), "</tr></thead><tbody>\n    ").concat(row("Average", (o) => "<b>".concat(f1(o.pts / o.d * 3), "</b>"))).concat(row("Darts", (o) => o.d || "\u2013"), "\n    ").concat(BANDS.map((b, k) => row(b, (o) => o.bands[k] || "\xB7")).join("")).concat(row("Busts", (o) => o.bust || "\xB7"), "\n    ").concat(row("Top 3 numbers", top, "top3"), "\n    ").concat(S.doubleOut ? row("Doubles", (o) => o.da ? "".concat(o.dh, "/").concat(o.da, ' <span class="note">').concat(pct(o.dh, o.da), "</span>") : "\u2013") : "", "\n    </tbody></table></div>\n    ").concat(anyDarts ? "" : '<p class="note">Top numbers and doubles need dart-by-dart entry.</p>', "</div>");
+  const ROWS = [["Average", (o) => "<b>".concat(f1(o.pts / o.d * 3), "</b>")], ["Darts", (o) => o.d || "\u2013"], ...BANDS.map((b, k) => [b, (o) => o.bands[k] || "\xB7"]), ["Busts", (o) => o.bust || "\xB7"], ["Top 3 numbers", top, "top3"]];
+  if (S.doubleOut) ROWS.push(["Doubles", (o) => o.da ? "".concat(o.dh, "/").concat(o.da, ' <span class="note">').concat(pct(o.dh, o.da), "</span>") : "\u2013"]);
+  const legName = (i) => "Leg ".concat(i + 1).concat(isLive && i === n - 1 ? " (now)" : "");
+  const result = (l) => l.winner ? "".concat(esc(nameOf(l.winner, m))).concat(l.bull ? " (bull)" : "") : "In progress";
+  const table = (cols, N, head) => '<div class="tscroll"><table><thead><tr><th></th>'.concat(cols.map((c) => '<th class="num">'.concat(c, "</th>")).join(""), "</tr></thead><tbody>\n    ").concat(head || "").concat(ROWS.map(([l, f, cls]) => "<tr".concat(cls ? ' class="'.concat(cls, '"') : "", "><td>").concat(l, "</td>").concat(N.map((o) => '<td class="num">'.concat(f(o), "</td>")).join(""), "</tr>")).join(""), "</tbody></table></div>");
+  let body, anyDarts;
+  if (sel === "cmp") {
+    body = P.map((p) => {
+      const N = m.legs.map((l) => legNumbers([l], p, S)).concat([legNumbers(m.legs, p, S)]);
+      anyDarts = anyDarts || N.some((o) => o.dd);
+      const won = "<tr><td>Won</td>".concat(m.legs.map((l) => '<td class="num">'.concat(l.winner === p ? l.bull ? "\u2713 bull" : "\u2713" : "", "</td>")).join(""), '<td class="num">').concat(m.legs.filter((l) => l.winner === p).length, "</td></tr>");
+      return '<div><div class="eyebrow">'.concat(esc(nameOf(p, m)), "</div>").concat(table(m.legs.map((l, i) => "L".concat(i + 1).concat(isLive && i === n - 1 ? " (now)" : "")).concat(["Match"]), N, won), "</div>");
+    }).join("");
+  } else {
+    const legs = sel === "match" ? m.legs : [m.legs[+sel.slice(1)]];
+    const N = P.map((p) => legNumbers(legs, p, S));
+    anyDarts = N.some((o) => o.dd);
+    body = (sel === "match" ? "" : '<p class="note">'.concat(result(legs[0]), "</p>")) + table(P.map((p) => esc(nameOf(p, m))), N);
+  }
+  const chips = m.legs.map((l, i) => ["L" + i, legName(i)]).concat([["match", "Match"], ["cmp", "Compare legs"]]);
+  return '<div class="panel stack legstats"><h3>Leg stats</h3>\n    <div class="opts">'.concat(chips.map(([v, l]) => '<button class="opt'.concat(sel === v ? " on" : "", '" data-act="lstab" data-id="').concat(m.id, '" data-v="').concat(v, '">').concat(l, "</button>")).join(""), "</div>\n    ").concat(body).concat(anyDarts ? "" : '<p class="note">Top numbers and doubles need dart-by-dart entry.</p>', "</div>");
 }
 function viewLive(m) {
   if (m.game === "training") return viewTrainingLive(m);
@@ -1170,7 +1188,7 @@ function viewResult(m) {
     const K = statsFor(p, ms).K;
     return "<tr><td>".concat(esc(nameOf(p, m)), '</td><td class="num">').concat(K.lw, '</td><td class="num">').concat(K.taken, '</td><td class="num">').concat(K.toK.length ? f1(K.toK.reduce((a, b) => a + b, 0) / K.toK.length) : "\u2013", "</td></tr>");
   }).join(""), "</tbody></table>");
-  return '<div class="stack"><div class="panel result stack"><div class="eyebrow">'.concat(esc(gameLabel(m)), '</div><div class="w">').concat(esc(nameOf(m.winner, m)), ' wins</div><div class="score">').concat(P.map((p) => "".concat(esc(nameOf(p, m)), " ").concat(m.legs.filter((l) => l.winner === p).length)).join(" \u2013 "), '</div>\n  <div class="row" style="justify-content:center"><button class="btn primary big" data-act="rematch">Rematch</button><button class="btn" data-act="leave">New match</button><button class="btn" data-act="undo">Undo last dart</button></div></div>\n  <div class="panel tscroll">').concat(rows, "</div></div>");
+  return '<div class="stack"><div class="panel result stack"><div class="eyebrow">'.concat(esc(gameLabel(m)), '</div><div class="w">').concat(esc(nameOf(m.winner, m)), ' wins</div><div class="score">').concat(P.map((p) => "".concat(esc(nameOf(p, m)), " ").concat(m.legs.filter((l) => l.winner === p).length)).join(" \u2013 "), '</div>\n  <div class="row" style="justify-content:center"><button class="btn primary big" data-act="rematch">Rematch</button><button class="btn" data-act="leave">New match</button><button class="btn" data-act="undo">Undo last dart</button></div></div>\n  <div class="panel tscroll">').concat(rows, "</div>").concat(m.game === "x01" ? legStatsPanel(m) : "", "</div>");
 }
 function newAcc() {
   const g = () => ({ seg: {}, n: 0, ms: { g: 0, d: 0, u: 0 } });
@@ -1925,7 +1943,7 @@ function viewHistory() {
         const s = statsFor(p, [m]);
         return m.game === "x01" ? "".concat(esc(nameOf(p, m)), " ").concat(f2(s.X.pts / s.X.d * 3)) : m.game === "cricket" ? "".concat(esc(nameOf(p, m)), " ").concat(f2(s.C.marks / s.C.d * 3), " MPR") : "".concat(esc(nameOf(p, m)), " ").concat(s.K.taken, " lives taken");
       }).join(" \xB7 ");
-      body = '<div class="hbody"><div class="note">'.concat(m.game === "x01" ? "Averages: " : "").concat(per, "</div>").concat(legs ? '<div class="tscroll"><table><tbody>'.concat(legs, "</tbody></table></div>") : "", '\n      <div class="row">').concat(m.status === "live" ? '<button class="btn" data-act="resume" data-id="'.concat(m.id, '">Resume</button>') : "", "\n      ").concat(ui.confirm === "del:" + m.id ? '<span>Delete this match for good?</span><button class="btn danger" data-act="delmatch" data-id="'.concat(m.id, '">Delete</button><button class="btn" data-act="noconfirm">Keep</button>') : '<button class="btn danger" data-act="askdel" data-id="'.concat(m.id, '">Delete</button>'), "</div></div>");
+      body = '<div class="hbody"><div class="note">'.concat(m.game === "x01" ? "Averages: " : "").concat(per, "</div>").concat(legs ? '<div class="tscroll"><table><tbody>'.concat(legs, "</tbody></table></div>") : "", "\n      ").concat(m.game === "x01" ? legStatsPanel(m) : "", '\n      <div class="row">').concat(m.status === "live" ? '<button class="btn" data-act="resume" data-id="'.concat(m.id, '">Resume</button>') : "", "\n      ").concat(ui.confirm === "del:" + m.id ? '<span>Delete this match for good?</span><button class="btn danger" data-act="delmatch" data-id="'.concat(m.id, '">Delete</button><button class="btn" data-act="noconfirm">Keep</button>') : '<button class="btn danger" data-act="askdel" data-id="'.concat(m.id, '">Delete</button>'), "</div></div>");
     }
     return '<div class="hrow"><button class="hhead" data-act="openm" data-id="'.concat(m.id, '"><div><div class="eyebrow">').concat(fmtDT(m.startedAt), " \xB7 ").concat(esc(gameLabel(m)), '</div><div class="score">').concat(tally, "</div></div>").concat(m.status === "live" ? '<span class="badge live">Unfinished</span>' : "", "</button>").concat(body, "</div>");
   }).join(""), "</div>");
@@ -2060,7 +2078,7 @@ const ACTS = {
     render();
   },
   lstab: (d) => {
-    ui.ls = d.v;
+    ui.ls = { id: d.id, v: d.v };
     render();
   },
   bullwin: (d) => {
